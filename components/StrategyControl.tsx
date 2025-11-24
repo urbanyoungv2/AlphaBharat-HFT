@@ -1,24 +1,35 @@
 import React from 'react';
 import { Strategy, StrategyStatus } from '../types';
-import { Play, Pause, Square, Upload, Cpu, Zap, Activity } from 'lucide-react';
+import { Play, Pause, Square, Upload, Cpu, Zap, Activity, Plus } from 'lucide-react';
 
 interface StrategyControlProps {
   strategies: Strategy[];
   onToggleStatus: (id: string, status: StrategyStatus) => void;
   onAnalyze: (strategy: Strategy) => void;
+  onAddStrategy?: () => void;
 }
 
-export const StrategyControl: React.FC<StrategyControlProps> = ({ strategies, onToggleStatus, onAnalyze }) => {
+export const StrategyControl: React.FC<StrategyControlProps> = ({ strategies, onToggleStatus, onAnalyze, onAddStrategy }) => {
   return (
     <div className="bg-surface-900 border border-surface-800 rounded-lg h-full flex flex-col overflow-hidden shadow-sm">
       <div className="px-4 py-3 border-b border-surface-800 flex justify-between items-center bg-surface-900/50 backdrop-blur-sm">
         <h3 className="font-semibold text-sm text-text-primary flex items-center gap-2">
           <Cpu size={16} className="text-brand-blue" /> Strategy Engine
         </h3>
-        <button className="text-xs font-medium bg-surface-800 hover:bg-surface-700 text-text-primary px-2.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 border border-surface-700">
-          <Upload size={12} />
-          <span className="hidden sm:inline">Hot Reload</span>
-        </button>
+        <div className="flex gap-2">
+            {onAddStrategy && (
+                <button
+                    onClick={onAddStrategy}
+                    className="text-xs font-medium bg-brand-blue/10 hover:bg-brand-blue/20 text-brand-blue border border-brand-blue/20 px-2.5 py-1.5 rounded-md transition-all flex items-center gap-1.5"
+                >
+                    <Plus size={12} /> <span className="hidden sm:inline">New Strategy</span>
+                </button>
+            )}
+            <button className="text-xs font-medium bg-surface-800 hover:bg-surface-700 text-text-primary px-2.5 py-1.5 rounded-md transition-all flex items-center gap-1.5 border border-surface-700">
+            <Upload size={12} />
+            <span className="hidden sm:inline">Reload</span>
+            </button>
+        </div>
       </div>
       
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5 custom-scrollbar">

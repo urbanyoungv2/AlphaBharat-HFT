@@ -1,8 +1,9 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { AreaChart, Area, Line, ComposedChart, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Tick, OrderBook } from '../types';
 import { HistoryService, TimeFrame, HistoricalPoint } from '../services/HistoryService';
-import { Calendar, Clock, Activity, RefreshCw, ChevronDown } from 'lucide-react';
+import { IndicatorService } from '../services/IndicatorService';
+import { Calendar, Clock, Activity, RefreshCw, ChevronDown, Layers } from 'lucide-react';
 
 interface ChartWidgetProps {
   data: Tick[];
@@ -15,6 +16,8 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ data, symbol, orderBoo
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('1H');
   const [historicalData, setHistoricalData] = useState<HistoricalPoint[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [showSMA, setShowSMA] = useState(false);
+  const [showRSI, setShowRSI] = useState(false);
 
   // Fetch History
   useEffect(() => {
@@ -46,14 +49,29 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ data, symbol, orderBoo
   // Prepare Chart Data
   const chartData = useMemo(() => {
     const sourceData = viewMode === 'LIVE' ? data : historicalData;
-    return sourceData.map(t => ({
-      time: t.timestamp,
-      formattedTime: viewMode === 'LIVE' 
-        ? new Date(t.timestamp).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute:'2-digit', second:'2-digit' })
-        : new Date(t.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit' }),
-      price: t.price,
-    }));
-  }, [viewMode, data, historicalData]);
+
+    // Calculate Indicators if enabled
+    const smaData = showSMA ? IndicatorService.calculateSMA(sourceData as Tick[], 20) : [];
+
+    // Create a map for fast lookup
+    const smaMap = new Map(smaData.map(d => [d.time, d.value]));
+
+    return sourceData.map(t => {
+        const point: any = {
+            time: t.timestamp,
+            formattedTime: viewMode === 'LIVE'
+                ? new Date(t.timestamp).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute:'2-digit', second:'2-digit' })
+                : new Date(t.timestamp).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit' }),
+            price: t.price,
+        };
+
+        if (showSMA) {
+            point.sma = smaMap.get(t.timestamp);
+        }
+
+        return point;
+    });
+  }, [viewMode, data, historicalData, showSMA]);
 
   const lastPrice = data.length > 0 ? data[data.length - 1].price : 0;
   const prevPrice = data.length > 1 ? data[data.length - 2].price : lastPrice;
@@ -116,6 +134,16 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ data, symbol, orderBoo
                     />
                 </div>
             </div>
+
+            {/* Indicator Controls */}
+            <div className="flex items-center gap-2 ml-4 border-l border-surface-800 pl-4">
+                <button
+                    onClick={() => setShowSMA(!showSMA)}
+                    className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold transition-all ${showSMA ? 'bg-purple-500/20 text-purple-400 border border-purple-500/50' : 'bg-surface-950 text-text-secondary border border-surface-800 hover:text-text-primary'}`}
+                >
+                    <Layers size={10} /> SMA 20
+                </button>
+            </div>
         </div>
 
         <div className="flex items-center gap-4 shrink-0">
@@ -137,7 +165,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ data, symbol, orderBoo
                  </div>
              ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={chartData} margin={{ top: 20, right: 5, left: 0, bottom: 5 }}>
+                <ComposedChart data={chartData} margin={{ top: 20, right: 5, left: 0, bottom: 5 }}>
                     <defs>
                     <linearGradient id="colorPrice" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor={viewMode === 'LIVE' ? "#3b82f6" : "#f59e0b"} stopOpacity={0.2}/>
@@ -179,7 +207,10 @@ export const ChartWidget: React.FC<ChartWidgetProps> = ({ data, symbol, orderBoo
                         isAnimationActive={false} 
                         strokeWidth={2}
                     />
-                </AreaChart>
+                    {showSMA && (
+                        <Line type="monotone" dataKey="sma" stroke="#a855f7" strokeWidth={2} dot={false} isAnimationActive={false} />
+                    )}
+                </ComposedChart>
                 </ResponsiveContainer>
              )}
         </div>
