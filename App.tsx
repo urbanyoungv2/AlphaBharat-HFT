@@ -2,14 +2,15 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { Tick, Strategy, StrategyStatus, LogEntry, Position, Side, OrderType, ExchangeProfile, OrderBook } from './types';
 import { ChartWidget } from './components/ChartWidget';
 import { StrategyControl } from './components/StrategyControl';
+import { StrategyGenerator } from './components/StrategyGenerator';
 import { LogPanel } from './components/LogPanel';
 import { MetricCard } from './components/MetricCard';
 import { RiskStatus } from './components/RiskStatus';
 import { ConnectionModal } from './components/ConnectionModal';
-import { analyzeMarketSentiment, optimizeStrategyCode } from './services/geminiService';
+import { analyzeMarketSentiment, optimizeStrategyCode, parseVoiceCommand } from './services/geminiService';
 import { RiskManager, runRiskTests, RiskConfig } from './services/RiskManager';
 import { ExchangeFactory, IExchange } from './services/ExchangeService';
-import { Activity, Server, ShieldCheck, BrainCircuit, Send, Globe, Wifi, WifiOff, Settings, DollarSign, Zap, Cpu } from 'lucide-react';
+import { Activity, Server, ShieldCheck, BrainCircuit, Send, Globe, Wifi, WifiOff, Settings, DollarSign, Zap, Cpu, Mic } from 'lucide-react';
 
 const DEFAULT_SYMBOL = "BTCUSDT"; 
 
@@ -35,6 +36,8 @@ export default function App() {
   const [profiles, setProfiles] = useState<ExchangeProfile[]>(DEFAULT_PROFILES);
   const [currentProfile, setCurrentProfile] = useState<ExchangeProfile>(DEFAULT_PROFILES[0]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isStrategyGenOpen, setIsStrategyGenOpen] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
   const [ticks, setTicks] = useState<Tick[]>([]);
   const [orderBook, setOrderBook] = useState<OrderBook>({ symbol: DEFAULT_SYMBOL, bids: [], asks: [], timestamp: Date.now() });
@@ -140,6 +143,20 @@ export default function App() {
     addLog('INFO', 'StrategyEngine', `Strategy ${id} transitioned to ${status}`);
   };
 
+  const handleStrategyCreated = (name: string, code: string, language: 'Python' | 'Rust') => {
+    const newStrategy: Strategy = {
+      id: `ST-${Math.floor(Math.random() * 10000)}`,
+      name,
+      language,
+      status: StrategyStatus.STOPPED,
+      pnl: 0,
+      latency: language === 'Rust' ? 15 : 120, // Simulated latency
+      memoryUsage: language === 'Rust' ? 32 : 128
+    };
+    setStrategies(prev => [...prev, newStrategy]);
+    addLog('INFO', 'StrategyEngine', `Deployed new AI strategy: ${name}`);
+  };
+
   const handleAiAnalysis = async () => {
     setIsAnalyzing(true);
     addLog('INFO', 'Gemini', 'Requesting market sentiment vector...');
@@ -147,6 +164,51 @@ export default function App() {
     setAiAnalysis(result);
     setIsAnalyzing(false);
     addLog('INFO', 'Gemini', 'Vector analysis received.');
+  };
+
+  const handleVoiceCommand = () => {
+    if (!('webkitSpeechRecognition' in window)) {
+        alert("Voice recognition not supported in this browser.");
+        return;
+    }
+
+    const Recognition = (window as any).webkitSpeechRecognition;
+    const recognition = new Recognition();
+    recognition.continuous = false;
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+        setIsListening(true);
+        addLog('INFO', 'Voice', 'Listening...');
+    };
+
+    recognition.onend = () => {
+        setIsListening(false);
+    };
+
+    recognition.onresult = async (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        addLog('INFO', 'Voice', `Heard: "${transcript}"`);
+
+        const command = await parseVoiceCommand(transcript);
+        if (command.action === 'UNKNOWN') {
+            addLog('WARN', 'Voice', 'Could not understand command.');
+            return;
+        }
+
+        addLog('INFO', 'Voice', `Executing: ${command.description}`);
+
+        if (command.action === 'BUY' || command.action === 'SELL') {
+             if (command.quantity) {
+                 setOrderQty(command.quantity.toString());
+                 // Small delay to allow state update
+                 setTimeout(() => handleOrder(command.action as Side), 100);
+             }
+        }
+    };
+
+    recognition.start();
   };
 
   const handleCodeOptimization = async (strategy: Strategy) => {
@@ -158,13 +220,13 @@ export default function App() {
     alert(result);
   };
 
-  const handleOrder = async (side: Side) => {
+  const handleOrder = async (side: Side, explicitQty?: number) => {
     if (!isConnected) {
         addLog('ERROR', 'OrderGateway', 'Cannot place order: Uplink Down');
         return;
     }
 
-    const qty = parseFloat(orderQty);
+    const qty = explicitQty !== undefined ? explicitQty : parseFloat(orderQty);
     if (isNaN(qty) || qty <= 0) return;
 
     const currentPrice = ticks.length > 0 ? ticks[ticks.length - 1].price : 0;
@@ -252,6 +314,14 @@ export default function App() {
         </div>
         
         <div className="flex items-center gap-6">
+            <button
+                onClick={handleVoiceCommand}
+                className={`flex items-center gap-2 px-3 py-1.5 rounded-md border transition-all ${isListening ? 'bg-red-500/20 border-red-500 text-red-500 animate-pulse' : 'bg-surface-950 border-surface-800 text-text-secondary hover:text-text-primary'}`}
+            >
+                <Mic size={14} />
+                <span className="text-xs font-medium">{isListening ? 'Listening...' : 'Voice Command'}</span>
+            </button>
+
             <button 
                 onClick={() => setIsModalOpen(true)}
                 className="flex items-center gap-2.5 bg-surface-950 border border-surface-800 rounded-md px-3 py-1.5 hover:border-brand-blue/50 hover:bg-surface-900 transition-all group"
@@ -311,6 +381,7 @@ export default function App() {
               strategies={strategies} 
               onToggleStatus={handleStrategyToggle}
               onAnalyze={handleCodeOptimization}
+              onAddStrategy={() => setIsStrategyGenOpen(true)}
             />
           </div>
         </div>
@@ -417,6 +488,13 @@ export default function App() {
         </div>
 
       </div>
+
+      {isStrategyGenOpen && (
+        <StrategyGenerator
+            onClose={() => setIsStrategyGenOpen(false)}
+            onStrategyGenerated={handleStrategyCreated}
+        />
+      )}
     </div>
   );
 }
